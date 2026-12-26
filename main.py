@@ -26,11 +26,10 @@ import httpx
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
     Update,
 )
-from telegram.error import TelegramError
+from telegram.error import BadRequest, TelegramError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -40,6 +39,8 @@ from telegram.ext import (
     MessageHandler,
     filters,
 )
+
+from texts import LANGUAGES, TEXTS
 
 API_URL = "https://api.apkcreatorx.cv/api/v1/build"
 DOCS_URL = "https://docs.apkcreatorx.cv/"
@@ -55,11 +56,13 @@ NAME, PACKAGE, SOURCE, PHP_CONSENT, ICON, CUSTOMIZE = range(6)
 
 MAX_HISTORY = 5
 
-SKIP_BUTTON = "⏭ Skip"
-CANCEL_BUTTON = "✕ Cancel"
-NEW_BUTTON = "＋ New build"
-CONSENT_BUTTON = "✅ I consent"
-DECLINE_BUTTON = "✕ No, cancel"
+# Label of the reply-keyboard button sent by earlier versions of this bot.
+LEGACY_NEW_BUTTON = "＋ New build"
+
+HEADER = "◆ <b>APK CreatorX</b>  · <i>HTML to APK Studio</i>\n━━━━━━━━━━━━━━━━"
+CONFIG_EXAMPLE = (
+    "<code>version_name=1.2.0\nversion_code=7\nrotation=portrait\nfullscreen=false</code>"
+)
 
 # Optional defaults. Users can override these in the Customize step, e.g.
 # version_name=1.2.0
@@ -114,183 +117,6 @@ PACKAGE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+\Z")
 COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\Z")
 
 
-TEXTS = {
-    "en": {
-        "welcome": (
-            "◆ <b>APK CreatorX</b>  · <i>HTML to APK Studio</i>\n"
-            "━━━━━━━━━━━━━━━━\n\n"
-            "👋 Welcome, {user}!\n"
-            "📱 <b>Turn any website into a real Android app.</b>\n"
-            "Send a link, HTML, ZIP or <b>PHP file</b> — get a signed <b>APK</b> right here.\n\n"
-            "<blockquote expandable>✦ <b>What you get</b>\n"
-            "├ Signed APK, ready to install &amp; share\n"
-            "├ Your own app name, package ID &amp; icon\n"
-            "├ Website, HTML, ZIP &amp; <b>PHP to APK</b>\n"
-            "└ No coding, no PC, no hosting needed</blockquote>\n\n"
-            "<blockquote>⚡ <b>How it works</b>\n"
-            "<b>1.</b> Choose a source   <b>2.</b> Name your app\n"
-            "<b>3.</b> Package &amp; icon <i>(optional)</i>   <b>4.</b> Build 🚀</blockquote>\n\n"
-            "👇 <b>Start building:</b>"
-        ),
-        "how": (
-            "✨ <b>How it works</b>\n\n"
-            "<b>1.</b> Tap HTML, Link or PHP to APK and send your source.\n"
-            "<b>2.</b> Send the app name.\n"
-            "<b>3.</b> Send a package ID and icon, or skip them.\n"
-            "<b>4.</b> Change settings or skip, and your APK arrives in this chat."
-        ),
-        "limits": (
-            "📏 <b>Limits &amp; Notes</b>\n\n"
-            "• HTML, ZIP or PHP file: up to 16 MiB\n"
-            "• Icon: PNG or JPEG, up to 12 MiB\n"
-            "• ZIP needs <code>index.html</code> or <code>index.php</code> at the root "
-            "or inside one folder\n"
-            "• PHP files are sent to the owner Telegram backup before building\n"
-            "• PHP apps: no SQLite, persistent storage or file uploads"
-        ),
-        "builds": "📊 <b>My Builds</b>",
-        "no_builds": "No builds yet.",
-        "builds_note": "<i>The list resets when the bot restarts.</i>",
-        "choose_language": "🌐 Choose your language:",
-        "src_html": (
-            "📁 <b>HTML to APK</b>\nSend your <code>.html</code> or <code>.zip</code> file "
-            "(up to 16 MiB)."
-        ),
-        "src_url": "🌐 <b>Link to APK</b>\nSend your website link.",
-        "src_php": "🐘 <b>PHP to APK</b>\nSend your <code>.php</code> file (up to 16 MiB).",
-        "bad_html": "Send an .html, .htm or .zip file.",
-        "bad_url": "Send a website link (http or https) without a username or password.",
-        "bad_php": "Send a .php file.",
-        "bad_size": "The file must be nonempty and no larger than 16 MiB.",
-        "download_failed": "Could not download it from Telegram. Please try again.",
-        "consent": (
-            "<b>PHP consent</b>\n"
-            "With your consent, your PHP file is sent to the owner Telegram "
-            "backup before building. SQLite, persistent storage, and PHP "
-            "file uploads are unsupported.\n\n"
-            "Tap <b>I consent</b> to continue."
-        ),
-        "name": "✏️ <b>App name</b>\nSend the name you want on your app.",
-        "bad_name": "Enter a valid app name: up to 80 characters.",
-        "package": (
-            "📦 <b>Package ID</b> <i>(optional)</i>\n"
-            "Send your app ID, for example <code>com.myapp</code>, or tap Skip."
-        ),
-        "bad_package": "Invalid package name. Try com.myapp or tap Skip.",
-        "icon": "🖼 <b>App icon</b> <i>(optional)</i>\nSend a PNG or JPEG image, or tap Skip.",
-        "bad_icon": "Send a PNG or JPEG icon, or tap Skip.",
-        "icon_size": "The icon must be nonempty and no larger than 12 MiB.",
-        "customize": (
-            "⚙️ <b>Customize</b> <i>(optional)</i>\n"
-            "Tap Skip to build now, or send one setting per line:\n\n"
-            "<code>version_name=1.2.0\n"
-            "version_code=7\n"
-            "rotation=portrait\n"
-            "fullscreen=false</code>\n\n"
-            "All fields: {docs}"
-        ),
-        "fix_settings": "Fix it, or tap Skip for defaults.",
-        "building": (
-            "⏳ <b>Building your APK</b>\n\n"
-            "<b>App:</b> {name}\n<b>Package:</b> {package}\n<b>Source:</b> {source}\n\n"
-            "Your request may wait in the shared queue. Please keep this chat open."
-        ),
-        "automatic": "Automatic",
-        "ready": "✅ Your APK is ready.",
-        "complete": "✅ <b>Build complete</b>\nYour APK has been sent below.",
-        "failed": "⚠️ <b>Build failed</b>\n{error}\n\nSend /start to try again.",
-        "network": "Network error. Please try again.",
-        "cancelled": "Build cancelled.",
-    },
-    "bn": {
-        "welcome": (
-            "◆ <b>APK CreatorX</b>  · <i>HTML to APK Studio</i>\n"
-            "━━━━━━━━━━━━━━━━\n\n"
-            "👋 স্বাগতম, {user}!\n"
-            "📱 <b>যেকোনো ওয়েবসাইটকে আসল Android অ্যাপ বানান।</b>\n"
-            "লিংক, HTML, ZIP বা <b>PHP ফাইল</b> পাঠান — এখানেই signed <b>APK</b> পাবেন।\n\n"
-            "<blockquote expandable>✦ <b>যা পাবেন</b>\n"
-            "├ Signed APK, ইনস্টল ও শেয়ারের জন্য তৈরি\n"
-            "├ নিজের অ্যাপের নাম, package ID ও আইকন\n"
-            "├ Website, HTML, ZIP ও <b>PHP থেকে APK</b>\n"
-            "└ কোডিং, পিসি বা হোস্টিং লাগবে না</blockquote>\n\n"
-            "<blockquote>⚡ <b>যেভাবে কাজ করে</b>\n"
-            "<b>1.</b> সোর্স বাছুন   <b>2.</b> অ্যাপের নাম দিন\n"
-            "<b>3.</b> Package ও আইকন <i>(ঐচ্ছিক)</i>   <b>4.</b> Build 🚀</blockquote>\n\n"
-            "👇 <b>শুরু করুন:</b>"
-        ),
-        "how": (
-            "✨ <b>যেভাবে কাজ করে</b>\n\n"
-            "<b>1.</b> HTML, Link বা PHP to APK চাপুন এবং সোর্স পাঠান।\n"
-            "<b>2.</b> অ্যাপের নাম পাঠান।\n"
-            "<b>3.</b> Package ID ও আইকন দিন, অথবা Skip করুন।\n"
-            "<b>4.</b> সেটিং বদলান বা Skip করুন, APK এই চ্যাটেই চলে আসবে।"
-        ),
-        "limits": (
-            "📏 <b>সীমা ও নোট</b>\n\n"
-            "• HTML, ZIP বা PHP ফাইল: সর্বোচ্চ 16 MiB\n"
-            "• আইকন: PNG বা JPEG, সর্বোচ্চ 12 MiB\n"
-            "• ZIP-এর মূল অংশে বা একটি ফোল্ডারের ভেতরে <code>index.html</code> বা "
-            "<code>index.php</code> থাকতে হবে\n"
-            "• PHP ফাইল build-এর আগে মালিকের Telegram backup-এ পাঠানো হয়\n"
-            "• PHP অ্যাপে SQLite, স্থায়ী স্টোরেজ বা ফাইল আপলোড চলে না"
-        ),
-        "builds": "📊 <b>আমার Builds</b>",
-        "no_builds": "এখনো কোনো build নেই।",
-        "builds_note": "<i>বট রিস্টার্ট হলে তালিকা মুছে যায়।</i>",
-        "choose_language": "🌐 ভাষা বাছুন:",
-        "src_html": (
-            "📁 <b>HTML to APK</b>\nআপনার <code>.html</code> বা <code>.zip</code> ফাইল পাঠান "
-            "(সর্বোচ্চ 16 MiB)।"
-        ),
-        "src_url": "🌐 <b>Link to APK</b>\nআপনার ওয়েবসাইটের লিংক পাঠান।",
-        "src_php": "🐘 <b>PHP to APK</b>\nআপনার <code>.php</code> ফাইল পাঠান (সর্বোচ্চ 16 MiB)।",
-        "bad_html": "একটি .html, .htm বা .zip ফাইল পাঠান।",
-        "bad_url": "username বা password ছাড়া একটি ওয়েবসাইট লিংক (http বা https) পাঠান।",
-        "bad_php": "একটি .php ফাইল পাঠান।",
-        "bad_size": "ফাইল খালি হওয়া যাবে না এবং 16 MiB-এর বেশি নয়।",
-        "download_failed": "Telegram থেকে ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।",
-        "consent": (
-            "<b>PHP সম্মতি</b>\n"
-            "আপনার সম্মতি পেলে build-এর আগে PHP ফাইলটি মালিকের Telegram backup-এ "
-            "পাঠানো হবে। SQLite, স্থায়ী স্টোরেজ ও PHP ফাইল আপলোড সমর্থিত নয়।\n\n"
-            "চালিয়ে যেতে <b>I consent</b> চাপুন।"
-        ),
-        "name": "✏️ <b>অ্যাপের নাম</b>\nআপনার অ্যাপের নাম পাঠান।",
-        "bad_name": "সঠিক নাম দিন: সর্বোচ্চ 80 অক্ষর।",
-        "package": (
-            "📦 <b>Package ID</b> <i>(ঐচ্ছিক)</i>\n"
-            "অ্যাপ ID পাঠান, যেমন <code>com.myapp</code>, অথবা Skip চাপুন।"
-        ),
-        "bad_package": "Package name সঠিক নয়। com.myapp এর মতো দিন বা Skip চাপুন।",
-        "icon": "🖼 <b>অ্যাপ আইকন</b> <i>(ঐচ্ছিক)</i>\nPNG বা JPEG ছবি পাঠান, অথবা Skip চাপুন।",
-        "bad_icon": "PNG বা JPEG আইকন পাঠান, অথবা Skip চাপুন।",
-        "icon_size": "আইকন খালি হওয়া যাবে না এবং 12 MiB-এর বেশি নয়।",
-        "customize": (
-            "⚙️ <b>Customize</b> <i>(ঐচ্ছিক)</i>\n"
-            "এখনই build করতে Skip চাপুন, অথবা প্রতি লাইনে একটি সেটিং পাঠান:\n\n"
-            "<code>version_name=1.2.0\n"
-            "version_code=7\n"
-            "rotation=portrait\n"
-            "fullscreen=false</code>\n\n"
-            "সব ফিল্ড: {docs}"
-        ),
-        "fix_settings": "ঠিক করুন, অথবা Skip চাপুন।",
-        "building": (
-            "⏳ <b>আপনার APK তৈরি হচ্ছে</b>\n\n"
-            "<b>অ্যাপ:</b> {name}\n<b>Package:</b> {package}\n<b>সোর্স:</b> {source}\n\n"
-            "সিরিয়ালে অপেক্ষা করতে হতে পারে। চ্যাটটি খোলা রাখুন।"
-        ),
-        "automatic": "স্বয়ংক্রিয়",
-        "ready": "✅ আপনার APK প্রস্তুত।",
-        "complete": "✅ <b>Build সম্পন্ন</b>\nAPK নিচে পাঠানো হয়েছে।",
-        "failed": "⚠️ <b>Build ব্যর্থ</b>\n{error}\n\nআবার চেষ্টা করতে /start পাঠান।",
-        "network": "নেটওয়ার্ক সমস্যা। আবার চেষ্টা করুন।",
-        "cancelled": "Build বাতিল করা হয়েছে।",
-    },
-}
-
-
 def language(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
     return context.bot_data.get("languages", {}).get(update.effective_user.id, "en")
 
@@ -300,54 +126,58 @@ def tr(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str, **values) -
     return text.format(**values) if values else text
 
 
-def menu_keyboard() -> InlineKeyboardMarkup:
-    button = InlineKeyboardButton
+def screen(title: str, *blocks: str) -> str:
+    """The branded card used by every bot message that has a title."""
+    return f"{HEADER}\n{title}" + "".join(f"\n\n{block}" for block in blocks)
+
+
+def step_title(update: Update, context: ContextTypes.DEFAULT_TYPE, title: str, n: int) -> str:
+    bar = "▬" * n + "▭" * (4 - n)
+    return f"{title}\n<i>{tr(update, context, 'step', n=n)}</i>   {bar}"
+
+
+def button(update, context, key: str, data: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(tr(update, context, key), callback_data=data)
+
+
+def menu_keyboard(update, context) -> InlineKeyboardMarkup:
+    def b(key, data):
+        return button(update, context, key, data)
+
     return InlineKeyboardMarkup(
         [
-            [
-                button("📁 HTML to APK", callback_data="src:html"),
-                button("🌐 Link to APK", callback_data="src:url"),
-            ],
-            [button("🐘 PHP to APK", callback_data="src:php")],
-            [
-                button("✨ How it works", callback_data="info:how"),
-                button("📊 My Builds", callback_data="info:builds"),
-            ],
-            [
-                button("📏 Limits & Notes", callback_data="info:limits"),
-                button("🌐 Language", callback_data="info:language"),
-            ],
+            [b("btn_html", "src:html"), b("btn_url", "src:url")],
+            [b("btn_php", "src:php")],
+            [b("btn_how", "info:how"), b("btn_builds", "info:builds")],
+            [b("btn_limits", "info:limits"), b("btn_language", "info:language")],
         ]
     )
 
 
-def controls(*, skip: bool = False) -> ReplyKeyboardMarkup:
-    row = [SKIP_BUTTON, CANCEL_BUTTON] if skip else [CANCEL_BUTTON]
-    return ReplyKeyboardMarkup(
-        [row],
-        resize_keyboard=True,
-        input_field_placeholder="Choose an action or send a message",
+def back_keyboard(update, context) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[button(update, context, "back", "nav:menu")]])
+
+
+def controls(update, context, *, skip: bool = False) -> InlineKeyboardMarkup:
+    row = [button(update, context, "skip", "flow:skip")] if skip else []
+    row.append(button(update, context, "cancel", "nav:menu"))
+    return InlineKeyboardMarkup([row])
+
+
+def language_screen(update, context) -> tuple[str, InlineKeyboardMarkup]:
+    current = language(update, context)
+    buttons = [
+        InlineKeyboardButton(("✅ " if code == current else "") + label, callback_data=f"lang:{code}")
+        for code, label in LANGUAGES.items()
+    ]
+    rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
+    rows.append([button(update, context, "back", "nav:menu")])
+    text = screen(
+        tr(update, context, "lang_title"),
+        tr(update, context, "lang_body"),
+        f"<blockquote>🌐 {tr(update, context, 'lang_current')}   {LANGUAGES[current]}</blockquote>",
     )
-
-
-def consent_keyboard() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        [[CONSENT_BUTTON, DECLINE_BUTTON]],
-        resize_keyboard=True,
-        input_field_placeholder="Choose an action",
-    )
-
-
-def new_build_keyboard() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        [[NEW_BUTTON]],
-        resize_keyboard=True,
-        input_field_placeholder="Start another build",
-    )
-
-
-async def reply(update: Update, text: str, markup=None) -> None:
-    await update.effective_message.reply_text(text, parse_mode="HTML", reply_markup=markup)
+    return text, InlineKeyboardMarkup(rows)
 
 
 def display(value: str, limit: int = 60) -> str:
@@ -355,6 +185,41 @@ def display(value: str, limit: int = 60) -> str:
     if len(value) > limit:
         value = value[: limit - 1] + "…"
     return html.escape(value)
+
+
+async def reply(update: Update, text: str, markup=None):
+    return await update.effective_message.reply_text(text, parse_mode="HTML", reply_markup=markup)
+
+
+async def edit(update: Update, text: str, markup=None) -> None:
+    """Swap the content of the message whose button was tapped."""
+    try:
+        await update.callback_query.edit_message_text(
+            text, parse_mode="HTML", reply_markup=markup
+        )
+    except BadRequest as error:
+        if "not modified" not in str(error).lower():
+            await reply(update, text, markup)
+
+
+async def drop_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Remove the buttons from the previous prompt so it cannot be tapped again."""
+    message_id = context.user_data.pop("prompt_id", None)
+    if message_id:
+        try:
+            await context.bot.edit_message_reply_markup(update.effective_chat.id, message_id)
+        except TelegramError:
+            pass
+
+
+async def prompt(update, context, text: str, markup) -> None:
+    await drop_buttons(update, context)
+    message = await reply(update, text, markup)
+    context.user_data["prompt_id"] = message.message_id
+
+
+async def complain(update, context, key: str, *, skip: bool = False) -> None:
+    await prompt(update, context, tr(update, context, key), controls(update, context, skip=skip))
 
 
 def permitted(update: Update) -> bool:
@@ -386,9 +251,9 @@ def upload_name(name: str) -> str:
     return (name or "").replace("\\", "/").rsplit("/", 1)[-1]
 
 
-async def show_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    text = tr(update, context, "welcome", user=update.effective_user.mention_html())
-    await reply(update, text, menu_keyboard())
+def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
+    welcome = tr(update, context, "welcome", user=update.effective_user.mention_html())
+    return f"{HEADER}\n{welcome}"
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -397,9 +262,27 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             await update.effective_message.reply_text("This bot is not available in this chat.")
         return ConversationHandler.END
 
+    await drop_buttons(update, context)
     context.user_data.clear()
-    await show_menu(update, context)
+    if update.message and update.message.text == LEGACY_NEW_BUTTON:
+        await update.message.reply_text("👌", reply_markup=ReplyKeyboardRemove())
+    await reply(update, menu_text(update, context), menu_keyboard(update, context))
     return ConversationHandler.END
+
+
+async def go_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Back and Cancel: end any build in progress and show the menu in place."""
+    await update.callback_query.answer()
+    if not permitted(update):
+        return ConversationHandler.END
+    context.user_data.clear()
+    await edit(update, menu_text(update, context), menu_keyboard(update, context))
+    return ConversationHandler.END
+
+
+async def new_build(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    await update.callback_query.answer()
+    return await start(update, context)
 
 
 async def info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -410,26 +293,22 @@ async def info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     topic = query.data.split(":", 1)[1]
     if topic == "language":
-        keyboard = InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton("English", callback_data="lang:en"),
-                    InlineKeyboardButton("বাংলা", callback_data="lang:bn"),
-                ]
-            ]
-        )
-        await reply(update, tr(update, context, "choose_language"), keyboard)
-    elif topic == "builds":
+        await edit(update, *language_screen(update, context))
+        return
+    if topic == "builds":
         history = context.bot_data.get("builds", {}).get(update.effective_user.id, [])
         lines = [f"✅ {display(name)}" for name in history] or [tr(update, context, "no_builds")]
-        await reply(
-            update,
-            "\n".join(
-                [tr(update, context, "builds"), "", *lines, "", tr(update, context, "builds_note")]
-            ),
+        text = screen(
+            tr(update, context, "builds_title"), "\n".join(lines), tr(update, context, "builds_note")
+        )
+    elif topic == "limits":
+        text = screen(
+            tr(update, context, "limits_title"),
+            f"<blockquote>{tr(update, context, 'limits')}</blockquote>",
         )
     else:
-        await reply(update, tr(update, context, topic))
+        text = screen(tr(update, context, "how_title"), tr(update, context, "how"))
+    await edit(update, text, back_keyboard(update, context))
 
 
 async def set_language(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -439,7 +318,16 @@ async def set_language(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         return
     languages = context.bot_data.setdefault("languages", {})
     languages[update.effective_user.id] = query.data.split(":", 1)[1]
-    await show_menu(update, context)
+    await edit(update, *language_screen(update, context))
+
+
+async def stale_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A Skip or consent button left over from a finished or restarted build."""
+    await update.callback_query.answer()
+    try:
+        await update.callback_query.edit_message_reply_markup()
+    except TelegramError:
+        pass
 
 
 async def choose_source(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -450,41 +338,58 @@ async def choose_source(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     context.user_data.clear()
     kind = query.data.split(":", 1)[1]
     context.user_data["source_kind"] = kind
-    await reply(update, tr(update, context, "src_" + kind), controls())
+    text = screen(
+        step_title(update, context, tr(update, context, f"{kind}_title"), 1),
+        tr(update, context, f"{kind}_body"),
+        f"<blockquote>💡 {tr(update, context, f'{kind}_tip')}</blockquote>",
+    )
+    await edit(update, text, controls(update, context))
+    context.user_data["prompt_id"] = query.message.message_id
     return SOURCE
 
 
 async def receive_source(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     message = update.message
     kind = context.user_data["source_kind"]
-    bad = tr(update, context, "bad_" + kind)
+    bad = "bad_" + kind
 
     if kind != "url":
         document = message.document
         name = upload_name(document.file_name) if document else ""
         pattern = r"\.php$" if kind == "php" else r"\.(?:html?|zip)$"
         if not re.search(pattern, name, re.IGNORECASE):
-            await message.reply_text(bad)
+            await complain(update, context, bad)
             return SOURCE
         if document.file_size is not None and (
             document.file_size <= 0 or document.file_size > MAX_SOURCE
         ):
-            await message.reply_text(tr(update, context, "bad_size"))
+            await complain(update, context, "bad_size")
             return SOURCE
         try:
             remote = await document.get_file()
             data = bytes(await remote.download_as_bytearray())
         except TelegramError:
-            await message.reply_text(tr(update, context, "download_failed"))
+            await complain(update, context, "download_failed")
             return SOURCE
         if not data or len(data) > MAX_SOURCE:
-            await message.reply_text(tr(update, context, "bad_size"))
+            await complain(update, context, "bad_size")
             return SOURCE
 
         # ZIPs go through the API's html field; the API checks their contents.
         context.user_data["source_file"] = (name, data)
         if kind == "php":
-            await reply(update, tr(update, context, "consent"), consent_keyboard())
+            text = screen(
+                tr(update, context, "consent_title"), tr(update, context, "consent_body")
+            )
+            keyboard = InlineKeyboardMarkup(
+                [
+                    [
+                        button(update, context, "agree", "flow:consent"),
+                        button(update, context, "cancel", "nav:menu"),
+                    ]
+                ]
+            )
+            await prompt(update, context, text, keyboard)
             return PHP_CONSENT
 
     else:
@@ -503,7 +408,7 @@ async def receive_source(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         except ValueError:
             valid = False
         if not valid:
-            await message.reply_text(bad)
+            await complain(update, context, bad)
             return SOURCE
         context.user_data["url"] = value
 
@@ -511,25 +416,39 @@ async def receive_source(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 
 async def prompt_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    await reply(update, tr(update, context, "name"), controls())
+    text = screen(
+        step_title(update, context, tr(update, context, "name_title"), 2),
+        tr(update, context, "name_body"),
+        f"<blockquote>💡 {tr(update, context, 'name_tip')}</blockquote>",
+    )
+    await prompt(update, context, text, controls(update, context))
     return NAME
+
+
+async def prompt_package(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    text = screen(
+        step_title(update, context, tr(update, context, "package_title"), 3),
+        tr(update, context, "package_body"),
+        f"<blockquote>💡 {tr(update, context, 'package_tip')}</blockquote>",
+    )
+    await prompt(update, context, text, controls(update, context, skip=True))
+    return PACKAGE
 
 
 async def app_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     name = update.message.text.strip()
     if not valid_name(name):
-        await update.message.reply_text(tr(update, context, "bad_name"))
+        await complain(update, context, "bad_name")
         return NAME
 
     context.user_data["app_name"] = name
-    await reply(update, tr(update, context, "package"), controls(skip=True))
-    return PACKAGE
+    return await prompt_package(update, context)
 
 
 async def package_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     package = update.message.text.strip()
     if len(package) > 200 or not PACKAGE_RE.fullmatch(package):
-        await update.message.reply_text(tr(update, context, "bad_package"))
+        await complain(update, context, "bad_package", skip=True)
         return PACKAGE
 
     context.user_data["package_name"] = package
@@ -537,17 +456,25 @@ async def package_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
 
 
 async def skip_package(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if update.callback_query:
+        await update.callback_query.answer()
     context.user_data.pop("package_name", None)
     return await prompt_icon(update, context)
 
 
 async def php_consent(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    await update.callback_query.answer()
     context.user_data["php_consent"] = "yes"
     return await prompt_name(update, context)
 
 
 async def prompt_icon(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    await reply(update, tr(update, context, "icon"), controls(skip=True))
+    text = screen(
+        step_title(update, context, tr(update, context, "icon_title"), 4),
+        tr(update, context, "icon_body"),
+        f"<blockquote>💡 {tr(update, context, 'icon_tip')}</blockquote>",
+    )
+    await prompt(update, context, text, controls(update, context, skip=True))
     return ICON
 
 
@@ -560,23 +487,23 @@ async def receive_icon(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
         item = message.document
         filename = upload_name(item.file_name)
         if not re.search(r"\.(?:png|jpe?g)$", filename, re.IGNORECASE):
-            await message.reply_text(tr(update, context, "bad_icon"))
+            await complain(update, context, "bad_icon", skip=True)
             return ICON
     else:
-        await message.reply_text(tr(update, context, "bad_icon"))
+        await complain(update, context, "bad_icon", skip=True)
         return ICON
 
     if item.file_size is not None and (item.file_size <= 0 or item.file_size > MAX_ICON):
-        await message.reply_text(tr(update, context, "icon_size"))
+        await complain(update, context, "icon_size", skip=True)
         return ICON
     try:
         remote = await item.get_file()
         data = bytes(await remote.download_as_bytearray())
     except TelegramError:
-        await message.reply_text(tr(update, context, "download_failed"))
+        await complain(update, context, "download_failed", skip=True)
         return ICON
     if not data or len(data) > MAX_ICON:
-        await message.reply_text(tr(update, context, "icon_size"))
+        await complain(update, context, "icon_size", skip=True)
         return ICON
 
     context.user_data["icon"] = (filename, data)
@@ -584,12 +511,20 @@ async def receive_icon(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
 
 
 async def skip_icon(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if update.callback_query:
+        await update.callback_query.answer()
     context.user_data.pop("icon", None)
     return await prompt_customize(update, context)
 
 
 async def prompt_customize(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    await reply(update, tr(update, context, "customize", docs=DOCS_URL), controls(skip=True))
+    text = screen(
+        tr(update, context, "custom_title"),
+        tr(update, context, "custom_body"),
+        CONFIG_EXAMPLE,
+        f"<blockquote>💡 {tr(update, context, 'custom_tip', docs=DOCS_URL)}</blockquote>",
+    )
+    await prompt(update, context, text, controls(update, context, skip=True))
     return CUSTOMIZE
 
 
@@ -618,12 +553,19 @@ async def receive_customize(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     try:
         context.user_data["customization"] = parse_customization(update.message.text)
     except ValueError as error:
-        await update.message.reply_text(f"{error}\n\n" + tr(update, context, "fix_settings"))
+        await prompt(
+            update,
+            context,
+            f"{display(error, 200)}\n\n" + tr(update, context, "fix_settings"),
+            controls(update, context, skip=True),
+        )
         return CUSTOMIZE
     return await build(update, context)
 
 
 async def skip_customize(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if update.callback_query:
+        await update.callback_query.answer()
     context.user_data["customization"] = dict(DEFAULT_CUSTOMIZATION)
     return await build(update, context)
 
@@ -678,27 +620,28 @@ async def request_apk(data: dict) -> tuple[bytes, dict]:
 async def build(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     details = context.user_data
     source = details["source_file"][0] if "source_file" in details else details.get("url", "Website")
-    summary = tr(
-        update,
-        context,
-        "building",
-        name=display(details["app_name"]),
-        package=display(details.get("package_name", tr(update, context, "automatic"))),
-        source=display(source),
+    summary = screen(
+        tr(update, context, "building_title"),
+        f"<b>{tr(update, context, 'app')}:</b> {display(details['app_name'])}\n"
+        f"<b>{tr(update, context, 'package')}:</b> "
+        f"{display(details.get('package_name', tr(update, context, 'automatic')))}\n"
+        f"<b>{tr(update, context, 'source')}:</b> {display(source)}",
+        f"<blockquote>💡 {tr(update, context, 'queue')}</blockquote>",
     )
-    progress = await update.message.reply_text(
-        summary, parse_mode="HTML", reply_markup=ReplyKeyboardRemove()
-    )
+    await drop_buttons(update, context)
+    progress = await reply(update, summary)
     try:
         apk, metadata = await request_apk(details)
         caption = tr(update, context, "ready")
         if metadata.get("sha256"):
             caption += f"\nSHA-256: {metadata['sha256']}"
-        await update.message.reply_document(
+        await update.effective_message.reply_document(
             document=io.BytesIO(apk),
             filename=apk_filename(details["app_name"]),
             caption=caption,
-            reply_markup=new_build_keyboard(),
+            reply_markup=InlineKeyboardMarkup(
+                [[button(update, context, "new_build", "nav:new")]]
+            ),
         )
         builds = context.bot_data.setdefault("builds", {})
         history = builds.get(update.effective_user.id, [])
@@ -716,12 +659,76 @@ async def build(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """The /cancel command."""
+    await drop_buttons(update, context)
     context.user_data.clear()
-    await update.message.reply_text(
-        tr(update, context, "cancelled"),
-        reply_markup=new_build_keyboard(),
-    )
+    await reply(update, menu_text(update, context), menu_keyboard(update, context))
     return ConversationHandler.END
+
+
+async def set_descriptions(app: Application) -> None:
+    """Fill Telegram's "What can this bot do?" card."""
+    try:
+        await app.bot.set_my_description(TEXTS["en"]["description"])
+        for code in LANGUAGES:
+            if code != "en":
+                await app.bot.set_my_description(TEXTS[code]["description"], language_code=code)
+    except TelegramError as error:
+        print(f"Could not set the bot description: {error}")
+
+
+def build_app(builder) -> Application:
+    app = builder.post_init(set_descriptions).build()
+    skip_button = r"^flow:skip$"
+
+    app.add_handler(CallbackQueryHandler(info, pattern=r"^info:(how|builds|limits|language)$"))
+    app.add_handler(
+        CallbackQueryHandler(set_language, pattern=rf"^lang:({'|'.join(LANGUAGES)})$")
+    )
+    app.add_handler(
+        ConversationHandler(
+            entry_points=[
+                CommandHandler("start", start),
+                CallbackQueryHandler(choose_source, pattern=r"^src:(html|url|php)$"),
+                CallbackQueryHandler(go_menu, pattern=r"^nav:menu$"),
+                CallbackQueryHandler(new_build, pattern=r"^nav:new$"),
+                MessageHandler(filters.Regex("^" + re.escape(LEGACY_NEW_BUTTON) + "$"), start),
+            ],
+            states={
+                NAME: [MessageHandler(filters.TEXT & ~filters.COMMAND, app_name)],
+                PACKAGE: [
+                    CommandHandler("skip", skip_package),
+                    CallbackQueryHandler(skip_package, pattern=skip_button),
+                    MessageHandler(filters.TEXT & ~filters.COMMAND, package_name),
+                ],
+                SOURCE: [
+                    MessageHandler(
+                        (filters.Document.ALL | filters.TEXT) & ~filters.COMMAND,
+                        receive_source,
+                    ),
+                ],
+                PHP_CONSENT: [CallbackQueryHandler(php_consent, pattern=r"^flow:consent$")],
+                ICON: [
+                    CommandHandler("skip", skip_icon),
+                    CallbackQueryHandler(skip_icon, pattern=skip_button),
+                    MessageHandler(
+                        (filters.Document.ALL | filters.PHOTO | filters.TEXT)
+                        & ~filters.COMMAND,
+                        receive_icon,
+                    ),
+                ],
+                CUSTOMIZE: [
+                    CommandHandler("skip", skip_customize),
+                    CallbackQueryHandler(skip_customize, pattern=skip_button),
+                    MessageHandler(filters.TEXT & ~filters.COMMAND, receive_customize),
+                ],
+            },
+            fallbacks=[CommandHandler("cancel", cancel)],
+            allow_reentry=True,
+        )
+    )
+    app.add_handler(CallbackQueryHandler(stale_button, pattern=r"^flow:"))
+    return app
 
 
 def main() -> None:
@@ -733,68 +740,7 @@ def main() -> None:
     if allowed and not allowed.isdecimal():
         raise SystemExit("ALLOWED_TELEGRAM_USER_ID must be a numeric Telegram user ID.")
 
-    app = Application.builder().token(token).build()
-    cancel_filter = filters.Regex("^" + re.escape(CANCEL_BUTTON) + "$")
-    skip_filter = filters.Regex("^" + re.escape(SKIP_BUTTON) + "$")
-
-    app.add_handler(CallbackQueryHandler(info, pattern=r"^info:(how|builds|limits|language)$"))
-    app.add_handler(CallbackQueryHandler(set_language, pattern=r"^lang:(en|bn)$"))
-    app.add_handler(
-        ConversationHandler(
-            entry_points=[
-                CommandHandler("start", start),
-                CallbackQueryHandler(choose_source, pattern=r"^src:(html|url|php)$"),
-                MessageHandler(filters.Regex("^" + re.escape(NEW_BUTTON) + "$"), start),
-            ],
-            states={
-                NAME: [
-                    MessageHandler(cancel_filter, cancel),
-                    MessageHandler(filters.TEXT & ~filters.COMMAND, app_name),
-                ],
-                PACKAGE: [
-                    CommandHandler("skip", skip_package),
-                    MessageHandler(skip_filter, skip_package),
-                    MessageHandler(cancel_filter, cancel),
-                    MessageHandler(filters.TEXT & ~filters.COMMAND, package_name),
-                ],
-                SOURCE: [
-                    MessageHandler(cancel_filter, cancel),
-                    MessageHandler(
-                        (filters.Document.ALL | filters.TEXT) & ~filters.COMMAND,
-                        receive_source,
-                    ),
-                ],
-                PHP_CONSENT: [
-                    MessageHandler(
-                        filters.Regex("^" + re.escape(CONSENT_BUTTON) + "$"),
-                        php_consent,
-                    ),
-                    MessageHandler(
-                        filters.Regex("^" + re.escape(DECLINE_BUTTON) + "$"),
-                        cancel,
-                    ),
-                ],
-                ICON: [
-                    CommandHandler("skip", skip_icon),
-                    MessageHandler(skip_filter, skip_icon),
-                    MessageHandler(cancel_filter, cancel),
-                    MessageHandler(
-                        (filters.Document.ALL | filters.PHOTO | filters.TEXT)
-                        & ~filters.COMMAND,
-                        receive_icon,
-                    ),
-                ],
-                CUSTOMIZE: [
-                    CommandHandler("skip", skip_customize),
-                    MessageHandler(skip_filter, skip_customize),
-                    MessageHandler(cancel_filter, cancel),
-                    MessageHandler(filters.TEXT & ~filters.COMMAND, receive_customize),
-                ],
-            },
-            fallbacks=[CommandHandler("cancel", cancel)],
-            allow_reentry=True,
-        )
-    )
+    app = build_app(Application.builder().token(token))
 
     print("Bot is running. Press Ctrl+C to stop.")
     print(f"API: {API_URL}")
