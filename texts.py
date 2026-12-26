@@ -342,3 +342,118 @@ _STATS = {
 }
 for _code, _values in _STATS.items():
     TEXTS[_code].update(zip(_STATS_KEYS, _values.split("|"), strict=True))
+
+# The join-the-channel screen, one row per language in this key order.
+JOIN_KEYS = ("join_title", "join_body", "btn_join", "btn_check", "not_joined", "check_failed", "verified")
+JOIN_TEXTS = {
+    "en": (
+        '🔒 <b>Join our channel</b>',
+        'To use this bot, join {channel}, then tap Check.',
+        '📢 Join channel',
+        '✅ Check',
+        'You have not joined the channel yet. Join it, then tap Check again.',
+        'Could not check your membership right now. Please try again later.',
+        '✅ Verified',
+    ),
+    "bn": (
+        '🔒 <b>আমাদের চ্যানেলে যোগ দিন</b>',
+        'বটটি ব্যবহার করতে {channel} চ্যানেলে যোগ দিন, তারপর Check চাপুন।',
+        '📢 চ্যানেলে যোগ দিন',
+        '✅ Check',
+        'আপনি এখনো চ্যানেলে যোগ দেননি। যোগ দিয়ে আবার Check চাপুন।',
+        'এখন সদস্যতা যাচাই করা যাচ্ছে না। পরে আবার চেষ্টা করুন।',
+        '✅ যাচাই সম্পন্ন',
+    ),
+    "hi": (
+        '🔒 <b>हमारे चैनल से जुड़ें</b>',
+        'बॉट इस्तेमाल करने के लिए {channel} से जुड़ें, फिर जाँचें दबाएँ।',
+        '📢 चैनल से जुड़ें',
+        '✅ जाँचें',
+        'आप अभी चैनल से नहीं जुड़े हैं। जुड़कर फिर जाँचें दबाएँ।',
+        'अभी सदस्यता जाँची नहीं जा सकी। बाद में फिर कोशिश करें।',
+        '✅ सत्यापित',
+    ),
+    "ar": (
+        '🔒 <b>انضم إلى قناتنا</b>',
+        'لاستخدام البوت، انضم إلى {channel} ثم اضغط تحقق.',
+        '📢 انضم إلى القناة',
+        '✅ تحقق',
+        'لم تنضم إلى القناة بعد. انضم ثم اضغط تحقق مجددًا.',
+        'تعذّر التحقق من عضويتك الآن. حاول لاحقًا.',
+        '✅ تم التحقق',
+    ),
+    "es": (
+        '🔒 <b>Únete a nuestro canal</b>',
+        'Para usar el bot, únete a {channel} y pulsa Comprobar.',
+        '📢 Unirse al canal',
+        '✅ Comprobar',
+        'Aún no te has unido al canal. Únete y pulsa Comprobar otra vez.',
+        'No se pudo comprobar tu suscripción. Inténtalo más tarde.',
+        '✅ Verificado',
+    ),
+    "ru": (
+        '🔒 <b>Подпишитесь на наш канал</b>',
+        'Чтобы пользоваться ботом, подпишитесь на {channel} и нажмите «Проверить».',
+        '📢 Подписаться',
+        '✅ Проверить',
+        'Вы ещё не подписаны на канал. Подпишитесь и нажмите «Проверить» снова.',
+        'Не удалось проверить подписку. Попробуйте позже.',
+        '✅ Подтверждено',
+    ),
+    "pt": (
+        '🔒 <b>Entre no nosso canal</b>',
+        'Para usar o bot, entre em {channel} e toque em Verificar.',
+        '📢 Entrar no canal',
+        '✅ Verificar',
+        'Você ainda não entrou no canal. Entre e toque em Verificar de novo.',
+        'Não foi possível verificar agora. Tente mais tarde.',
+        '✅ Verificado',
+    ),
+    "id": (
+        '🔒 <b>Gabung ke channel kami</b>',
+        'Untuk memakai bot, gabung ke {channel}, lalu ketuk Cek.',
+        '📢 Gabung channel',
+        '✅ Cek',
+        'Anda belum bergabung. Gabung dulu, lalu ketuk Cek lagi.',
+        'Keanggotaan belum bisa diperiksa. Coba lagi nanti.',
+        '✅ Terverifikasi',
+    ),
+    "ur": (
+        '🔒 <b>ہمارا چینل جوائن کریں</b>',
+        'بوٹ استعمال کرنے کے لیے {channel} جوائن کریں، پھر چیک دبائیں۔',
+        '📢 چینل جوائن کریں',
+        '✅ چیک',
+        'آپ نے ابھی چینل جوائن نہیں کیا۔ جوائن کر کے دوبارہ چیک دبائیں۔',
+        'ابھی رکنیت چیک نہیں ہو سکی۔ بعد میں کوشش کریں۔',
+        '✅ تصدیق ہو گئی',
+    ),
+    "tr": (
+        '🔒 <b>Kanalımıza katılın</b>',
+        "Botu kullanmak için {channel} kanalına katılın, sonra Kontrol et'e dokunun.",
+        '📢 Kanala katıl',
+        '✅ Kontrol et',
+        "Henüz kanala katılmadınız. Katılıp tekrar Kontrol et'e dokunun.",
+        'Üyelik şu anda kontrol edilemedi. Daha sonra deneyin.',
+        '✅ Doğrulandı',
+    ),
+    "fr": (
+        '🔒 <b>Rejoignez notre canal</b>',
+        'Pour utiliser le bot, rejoignez {channel}, puis touchez Vérifier.',
+        '📢 Rejoindre le canal',
+        '✅ Vérifier',
+        "Vous n'avez pas encore rejoint le canal. Rejoignez-le puis touchez Vérifier.",
+        'Impossible de vérifier pour le moment. Réessayez plus tard.',
+        '✅ Vérifié',
+    ),
+    "de": (
+        '🔒 <b>Tritt unserem Kanal bei</b>',
+        'Um den Bot zu nutzen, tritt {channel} bei und tippe auf Prüfen.',
+        '📢 Kanal beitreten',
+        '✅ Prüfen',
+        'Du bist dem Kanal noch nicht beigetreten. Tritt bei und tippe erneut auf Prüfen.',
+        'Die Mitgliedschaft konnte nicht geprüft werden. Versuche es später.',
+        '✅ Bestätigt',
+    ),
+}
+for _code, _row in JOIN_TEXTS.items():
+    TEXTS[_code].update(zip(JOIN_KEYS, _row))

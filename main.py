@@ -6,6 +6,11 @@ Requirements: Python 3.10+ and python-telegram-bot 21/22 with httpx.
 Set TELEGRAM_BOT_TOKEN in the environment. Optionally set
 ALLOWED_TELEGRAM_USER_ID to your numeric Telegram user ID to restrict access.
 
+Set CHANNEL_JOIN to a public channel username (e.g. @mychannel) to require users
+to join it first; the bot must be an administrator of that channel. Set ADMIN_ID
+to your numeric Telegram user ID to be told about each newly verified user (send
+the bot /start once so that it can message you).
+
 Run: python main.py
 
 API endpoint: https://api.apkcreatorx.cv/api/v1/build
@@ -34,6 +39,7 @@ from telegram import (
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import (
     Application,
+    ApplicationHandlerStop,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
@@ -41,6 +47,7 @@ from telegram.ext import (
     MessageHandler,
     PersistenceInput,
     PicklePersistence,
+    TypeHandler,
     filters,
 )
 
@@ -257,6 +264,93 @@ def upload_name(name: str) -> str:
 def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
     welcome = tr(update, context, "welcome", user=update.effective_user.mention_html())
     return f"{HEADER}\n{welcome}"
+
+
+def required_channel() -> str:
+    """CHANNEL_JOIN as a bare username; accepts name, @name or a t.me link."""
+    value = os.getenv("CHANNEL_JOIN", "").strip().rstrip("/")
+    return value.rsplit("/", 1)[-1].lstrip("@")
+
+
+async def is_member(context: ContextTypes.DEFAULT_TYPE, channel: str, user_id: int):
+    """True or False, or None when Telegram would not tell us."""
+    try:
+        member = await context.bot.get_chat_member(f"@{channel}", user_id)
+    except TelegramError as error:
+        print(f"Cannot check @{channel} membership (is the bot a channel admin?): {error}")
+        return None
+    if member.status == "restricted":
+        return member.is_member
+    return member.status in ("creator", "administrator", "member")
+
+
+async def notify_admin(update: Update, context: ContextTypes.DEFAULT_TYPE, record: dict) -> None:
+    """Tell the admin about a verified user. A failed send is retried on their next update."""
+    admin = os.getenv("ADMIN_ID", "").strip()
+    if record["notified"] or not admin:
+        return
+    user = update.effective_user
+    username = f"@{html.escape(user.username)}" if user.username else "—"
+    try:
+        await context.bot.send_message(
+            admin,
+            "🔔 <b>New verified user</b>\n"
+            f"<b>Serial:</b> {record['serial']}\n"
+            f"<b>Name:</b> {html.escape(user.full_name)}\n"
+            f"<b>Username:</b> {username}\n"
+            f"<b>UID:</b> <code>{user.id}</code>",
+            parse_mode="HTML",
+        )
+    except TelegramError as error:
+        print(f"Could not notify ADMIN_ID: {error}")
+        return
+    record["notified"] = True
+
+
+async def require_channel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Runs before every other handler and stops users who are not in the channel."""
+    channel = required_channel()
+    if not channel or not permitted(update):
+        return
+
+    user = update.effective_user
+    query = update.callback_query
+    checking = query is not None and query.data == "join:check"
+    verified = context.bot_data.setdefault("verified", {})
+    record = verified.get(user.id)
+    member = await is_member(context, channel, user.id) if record or checking else False
+
+    if member and (record or checking):
+        if record is None:
+            record = verified[user.id] = {"serial": len(verified) + 1, "notified": False}
+        await notify_admin(update, context, record)
+        if not checking:
+            return
+        await query.answer(tr(update, context, "verified"))
+        stats.profile(context.bot_data, user.id)
+        context.user_data.clear()
+        await edit(update, menu_text(update, context), menu_keyboard(update, context))
+        raise ApplicationHandlerStop
+
+    if checking:
+        key = "check_failed" if member is None else "not_joined"
+        await query.answer(tr(update, context, key), show_alert=True)
+        raise ApplicationHandlerStop
+
+    if query:
+        await query.answer()
+    keyboard = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton(tr(update, context, "btn_join"), url=f"https://t.me/{channel}")],
+            [button(update, context, "btn_check", "join:check")],
+        ]
+    )
+    text = screen(
+        tr(update, context, "join_title"),
+        tr(update, context, "join_body", channel="@" + html.escape(channel)),
+    )
+    await reply(update, text, keyboard)
+    raise ApplicationHandlerStop
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -728,6 +822,7 @@ def build_app(builder) -> Application:
     app = builder.post_init(set_descriptions).build()
     skip_button = r"^flow:skip$"
 
+    app.add_handler(TypeHandler(Update, require_channel), group=-1)
     app.add_handler(CallbackQueryHandler(info, pattern=r"^info:(how|builds|global|limits|language)$"))
     app.add_handler(
         CallbackQueryHandler(set_language, pattern=rf"^lang:({'|'.join(LANGUAGES)})$")
@@ -786,6 +881,14 @@ def main() -> None:
     allowed = os.getenv("ALLOWED_TELEGRAM_USER_ID", "").strip()
     if allowed and not allowed.isdecimal():
         raise SystemExit("ALLOWED_TELEGRAM_USER_ID must be a numeric Telegram user ID.")
+
+    admin = os.getenv("ADMIN_ID", "").strip()
+    if admin and not admin.isdecimal():
+        raise SystemExit("ADMIN_ID must be a numeric Telegram user ID.")
+    if not required_channel():
+        print("CHANNEL_JOIN is not set: users are not asked to join a channel.")
+    if not admin:
+        print("ADMIN_ID is not set: no new-user notifications.")
 
     # Attach a Railway volume to keep languages and build history across redeploys.
     data_dir = Path(os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or ".")
