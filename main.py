@@ -9,7 +9,8 @@ ALLOWED_TELEGRAM_USER_ID to your numeric Telegram user ID to restrict access.
 Set CHANNEL_JOIN to a public channel username (e.g. @mychannel) to require users
 to join it first; the bot must be an administrator of that channel. Set ADMIN_ID
 to your numeric Telegram user ID to be told about each newly verified user (send
-the bot /start once so that it can message you).
+the bot /start once so that it can message you). The same ID can send /promoads
+to broadcast a post to every user.
 
 Run: python main.py
 
@@ -51,6 +52,7 @@ from telegram.ext import (
     filters,
 )
 
+import broadcast
 import stats
 from texts import LANGUAGES, TEXTS
 
@@ -822,6 +824,9 @@ def build_app(builder) -> Application:
     app = builder.post_init(set_descriptions).build()
     skip_button = r"^flow:skip$"
 
+    # Ahead of the channel gate, so every user is recorded and the admin's post
+    # never reaches the build steps.
+    app.add_handler(TypeHandler(Update, broadcast.handle), group=-2)
     app.add_handler(TypeHandler(Update, require_channel), group=-1)
     app.add_handler(CallbackQueryHandler(info, pattern=r"^info:(how|builds|global|limits|language)$"))
     app.add_handler(
@@ -890,7 +895,8 @@ def main() -> None:
     if not admin:
         print("ADMIN_ID is not set: no new-user notifications.")
 
-    # Attach a Railway volume to keep languages and build history across redeploys.
+    # Attach a Railway volume to keep the broadcast list, languages and build
+    # history across redeploys.
     data_dir = Path(os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or ".")
     persistence = PicklePersistence(
         data_dir / "bot_data.pickle",
