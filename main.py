@@ -20,6 +20,8 @@ import html
 import io
 import os
 import re
+import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -37,9 +39,12 @@ from telegram.ext import (
     ContextTypes,
     ConversationHandler,
     MessageHandler,
+    PersistenceInput,
+    PicklePersistence,
     filters,
 )
 
+import stats
 from texts import LANGUAGES, TEXTS
 
 API_URL = "https://api.apkcreatorx.cv/api/v1/build"
@@ -53,8 +58,6 @@ MAX_SOURCE = 16 * 1024 * 1024
 MAX_ICON = 12 * 1024 * 1024
 
 NAME, PACKAGE, SOURCE, PHP_CONSENT, ICON, CUSTOMIZE = range(6)
-
-MAX_HISTORY = 5
 
 # Label of the reply-keyboard button sent by earlier versions of this bot.
 LEGACY_NEW_BUTTON = "＋ New build"
@@ -264,6 +267,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 
     await drop_buttons(update, context)
     context.user_data.clear()
+    stats.profile(context.bot_data, update.effective_user.id)
     if update.message and update.message.text == LEGACY_NEW_BUTTON:
         await update.message.reply_text("👌", reply_markup=ReplyKeyboardRemove())
     await reply(update, menu_text(update, context), menu_keyboard(update, context))
@@ -296,12 +300,36 @@ async def info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await edit(update, *language_screen(update, context))
         return
     if topic == "builds":
-        history = context.bot_data.get("builds", {}).get(update.effective_user.id, [])
-        lines = [f"✅ {display(name)}" for name in history] or [tr(update, context, "no_builds")]
-        text = screen(
-            tr(update, context, "builds_title"), "\n".join(lines), tr(update, context, "builds_note")
+        user = update.effective_user
+        blocks = stats.my_builds(
+            language(update, context), user, stats.profile(context.bot_data, user.id)
         )
-    elif topic == "limits":
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    button(update, context, "back", "nav:menu"),
+                    button(update, context, "global_stats", "info:global"),
+                ]
+            ]
+        )
+        await edit(update, screen(tr(update, context, "builds_title"), *blocks), keyboard)
+        return
+    if topic == "global":
+        try:
+            blocks = stats.global_stats(language(update, context), await stats.fetch_global())
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            blocks = [tr(update, context, "stats_down")]
+        keyboard = InlineKeyboardMarkup(
+            [
+                [
+                    button(update, context, "back_builds", "info:builds"),
+                    button(update, context, "refresh", "info:global"),
+                ]
+            ]
+        )
+        await edit(update, screen(tr(update, context, "global_title"), *blocks), keyboard)
+        return
+    if topic == "limits":
         text = screen(
             tr(update, context, "limits_title"),
             f"<blockquote>{tr(update, context, 'limits')}</blockquote>",
@@ -630,8 +658,20 @@ async def build(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     )
     await drop_buttons(update, context)
     progress = await reply(update, summary)
+    kind = details.get("source_kind", "url")
+    if kind == "html" and source.lower().endswith(".zip"):
+        kind = "zip"
+    result = {
+        "name": details["app_name"],
+        "kind": kind,
+        "filename": apk_filename(details["app_name"]),
+    }
+    started = time.monotonic()
+    seconds = None
+    delivered = False
     try:
         apk, metadata = await request_apk(details)
+        seconds = time.monotonic() - started
         caption = tr(update, context, "ready")
         if metadata.get("sha256"):
             caption += f"\nSHA-256: {metadata['sha256']}"
@@ -643,11 +683,18 @@ async def build(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
                 [[button(update, context, "new_build", "nav:new")]]
             ),
         )
-        builds = context.bot_data.setdefault("builds", {})
-        history = builds.get(update.effective_user.id, [])
-        builds[update.effective_user.id] = [details["app_name"], *history][:MAX_HISTORY]
+        stats.record(
+            context.bot_data, update.effective_user.id,
+            **result, seconds=seconds, bytes_=len(apk), ok=True,
+        )
+        delivered = True
         await progress.edit_text(tr(update, context, "complete"), parse_mode="HTML")
     except (httpx.HTTPError, RuntimeError, TelegramError) as error:
+        if not delivered:
+            stats.record(
+                context.bot_data, update.effective_user.id,
+                **result, seconds=seconds or time.monotonic() - started, ok=False,
+            )
         message = str(error) if isinstance(error, RuntimeError) else tr(update, context, "network")
         await progress.edit_text(
             tr(update, context, "failed", error=display(message, 500)),
@@ -681,7 +728,7 @@ def build_app(builder) -> Application:
     app = builder.post_init(set_descriptions).build()
     skip_button = r"^flow:skip$"
 
-    app.add_handler(CallbackQueryHandler(info, pattern=r"^info:(how|builds|limits|language)$"))
+    app.add_handler(CallbackQueryHandler(info, pattern=r"^info:(how|builds|global|limits|language)$"))
     app.add_handler(
         CallbackQueryHandler(set_language, pattern=rf"^lang:({'|'.join(LANGUAGES)})$")
     )
@@ -740,7 +787,14 @@ def main() -> None:
     if allowed and not allowed.isdecimal():
         raise SystemExit("ALLOWED_TELEGRAM_USER_ID must be a numeric Telegram user ID.")
 
-    app = build_app(Application.builder().token(token))
+    # Attach a Railway volume to keep languages and build history across redeploys.
+    data_dir = Path(os.getenv("RAILWAY_VOLUME_MOUNT_PATH") or ".")
+    persistence = PicklePersistence(
+        data_dir / "bot_data.pickle",
+        store_data=PersistenceInput(chat_data=False, user_data=False, callback_data=False),
+        update_interval=10,
+    )
+    app = build_app(Application.builder().token(token).persistence(persistence))
 
     print("Bot is running. Press Ctrl+C to stop.")
     print(f"API: {API_URL}")
