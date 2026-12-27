@@ -50,7 +50,8 @@ def recipients(bot_data: dict, admin_id: int) -> list[int]:
     everyone = set(bot_data.get("subscribers", ()))
     for key in ("users", "languages", "verified"):
         everyone.update(bot_data.get(key, ()))
-    return sorted(everyone - set(bot_data.get("blocked", ())) - {admin_id})
+    excluded = set(bot_data.get("blocked", ())) | set(bot_data.get("banned", ()))
+    return sorted(everyone - excluded - {admin_id})
 
 
 def parse_buttons(text: str) -> InlineKeyboardMarkup:

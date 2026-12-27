@@ -10,7 +10,8 @@ Set CHANNEL_JOIN to a public channel username (e.g. @mychannel) to require users
 to join it first; the bot must be an administrator of that channel. Set ADMIN_ID
 to your numeric Telegram user ID to be told about each newly verified user (send
 the bot /start once so that it can message you). The same ID can send /promoads
-to broadcast a post to every user.
+to broadcast a post to every user, and /admin to ban or unban users and to export
+or import user data. That ID is also told about every APK built.
 
 Run: python main.py
 
@@ -32,6 +33,8 @@ from urllib.parse import urlsplit
 
 import httpx
 from telegram import (
+    BotCommand,
+    BotCommandScopeChat,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     ReplyKeyboardRemove,
@@ -52,6 +55,7 @@ from telegram.ext import (
     filters,
 )
 
+import admin
 import broadcast
 import stats
 from texts import LANGUAGES, TEXTS
@@ -309,6 +313,25 @@ async def notify_admin(update: Update, context: ContextTypes.DEFAULT_TYPE, recor
     record["notified"] = True
 
 
+async def notify_build(update: Update, context: ContextTypes.DEFAULT_TYPE, name: str) -> None:
+    """Tell the admin about a finished APK and how many have been built in total."""
+    admin_id = os.getenv("ADMIN_ID", "").strip()
+    if not admin_id:
+        return
+    total = sum(user["completed"] for user in context.bot_data.get("users", {}).values())
+    try:
+        await context.bot.send_message(
+            admin_id,
+            "📦 <b>New APK built</b>\n"
+            f"<b>App:</b> {display(name)}\n"
+            f"<b>UID:</b> <code>{update.effective_user.id}</code>\n"
+            f"<b>Total APKs created:</b> {total}",
+            parse_mode="HTML",
+        )
+    except TelegramError as error:
+        print(f"Could not notify ADMIN_ID: {error}")
+
+
 async def require_channel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Runs before every other handler and stops users who are not in the channel."""
     channel = required_channel()
@@ -324,7 +347,7 @@ async def require_channel(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     if member and (record or checking):
         if record is None:
-            record = verified[user.id] = {"serial": len(verified) + 1, "notified": False}
+            record = verified[user.id] = {"serial": max((r["serial"] for r in verified.values()), default=0) + 1, "notified": False}
         await notify_admin(update, context, record)
         if not checking:
             return
@@ -784,6 +807,7 @@ async def build(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             **result, seconds=seconds, bytes_=len(apk), ok=True,
         )
         delivered = True
+        await notify_build(update, context, details["app_name"])
         await progress.edit_text(tr(update, context, "complete"), parse_mode="HTML")
     except (httpx.HTTPError, RuntimeError, TelegramError) as error:
         if not delivered:
@@ -820,10 +844,36 @@ async def set_descriptions(app: Application) -> None:
         print(f"Could not set the bot description: {error}")
 
 
+async def set_admin_commands(app: Application) -> None:
+    """List /admin in the command menu of the admin's chat only."""
+    admin_id = os.getenv("ADMIN_ID", "").strip()
+    if not admin_id:
+        return
+    commands = [
+        BotCommand("start", "Main menu"),
+        BotCommand("cancel", "Cancel the current step"),
+        BotCommand("admin", "Admin panel"),
+        BotCommand("promoads", "Broadcast a post"),
+    ]
+    try:
+        await app.bot.set_my_commands(commands, scope=BotCommandScopeChat(int(admin_id)))
+    except TelegramError as error:  # e.g. the admin has not sent /start yet
+        print(f"Could not set the admin commands: {error}")
+
+
+async def setup(app: Application) -> None:
+    await set_descriptions(app)
+    await set_admin_commands(app)
+
+
 def build_app(builder) -> Application:
-    app = builder.post_init(set_descriptions).build()
+    app = builder.post_init(setup).build()
     skip_button = r"^flow:skip$"
 
+    # Each group sees every update: banned users are stopped first, then the
+    # admin panel takes its own input.
+    app.add_handler(TypeHandler(Update, admin.ban_gate), group=-4)
+    app.add_handler(TypeHandler(Update, admin.handle), group=-3)
     # Ahead of the channel gate, so every user is recorded and the admin's post
     # never reaches the build steps.
     app.add_handler(TypeHandler(Update, broadcast.handle), group=-2)
