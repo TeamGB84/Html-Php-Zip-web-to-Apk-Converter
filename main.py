@@ -884,6 +884,8 @@ def build_app(builder) -> Application:
     )
     app.add_handler(
         ConversationHandler(
+            name="apk_build_conversation",
+            persistent=True,
             entry_points=[
                 CommandHandler("start", start),
                 CallbackQueryHandler(choose_source, pattern=r"^src:(html|url|php)$"),
